@@ -8,6 +8,7 @@
 #include "FGSound.h"
 #include "FGItems.h"
 #include "FGProjectile.h"
+#include "FGProjectilePool.h"
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "EngineUtils.h"
@@ -364,13 +365,18 @@ void AFGCharacter::OnRestart()
 
 void AFGCharacter::DoBlank()
 {
-	for (TActorIterator<AFGProjectile> It(GetWorld()); It; ++It)
+	if (UFGProjectilePool* Pool = UFGProjectilePool::Get(this))
 	{
-		if (It->bEnemy)
+		// Every enemy bullet in flight goes back to the pool.
+		Pool->ReleaseAll([this](AFGProjectile* B)
 		{
-			AFGEffect::Spawn(GetWorld(), It->GetActorLocation(), FLinearColor(0.6f, 0.9f, 1.f), 20.f, 50.f, 0.25f);
-			It->Destroy();
-		}
+			if (!B->bEnemy)
+			{
+				return false;
+			}
+			AFGEffect::Spawn(GetWorld(), B->GetActorLocation(), FLinearColor(0.6f, 0.9f, 1.f), 20.f, 50.f, 0.25f);
+			return true;
+		});
 	}
 	BlankFlash = 0.5f;
 }

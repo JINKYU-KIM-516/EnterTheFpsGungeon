@@ -3,6 +3,7 @@
 #include "FGCharacter.h"
 #include "FGEnemy.h"
 #include "FGGameMode.h"
+#include "FGProjectilePool.h"
 #include "FGRoom.h"
 #include "FGSound.h"
 #include "Engine/Canvas.h"
@@ -644,7 +645,7 @@ void AFGHUD::OpenConsole()
 	TWeakObjectPtr<AFGHUD> Self(this);
 
 	ConsoleBox = SNew(SEditableTextBox)
-		.HintText(FText::FromString(TEXT("command  (inv, give, give <item>, floor1~3, floor2 boss)   ` or Esc to close")))
+		.HintText(FText::FromString(TEXT("command  (inv, give, give <item>, pool, floor1~3, floor2 boss)   ` or Esc to close")))
 		.ClearKeyboardFocusOnCommit(false)
 		.RevertTextOnEscape(true)
 		.OnTextChanged_Lambda([Self](const FText& Text)
@@ -712,7 +713,7 @@ void AFGHUD::OpenConsole()
 	FSlateApplication::Get().SetKeyboardFocus(ConsoleBox, EFocusCause::SetDirectly);
 	if (ConsoleLog.Num() == 0)
 	{
-		ConsolePrint(TEXT("Debug console. Commands: inv, give, give <item>, floor1, floor2, floor3, floor1 boss ..."));
+		ConsolePrint(TEXT("Debug console. Commands: inv, give, give <item>, pool, floor1, floor2, floor3, floor1 boss ..."));
 	}
 }
 
@@ -796,7 +797,15 @@ void AFGHUD::ExecuteCommand(const FString& Command)
 	}
 	const FString Verb = Args[0];
 
-	if (Verb == TEXT("inv"))
+	if (Verb == TEXT("pool"))
+	{
+		if (const UFGProjectilePool* Pool = UFGProjectilePool::Get(this))
+		{
+			ConsolePrint(Pool->DescribeStats());
+		}
+		return;
+	}
+		if (Verb == TEXT("inv"))
 	{
 		if (P)
 		{
@@ -877,7 +886,7 @@ void AFGHUD::ExecuteCommand(const FString& Command)
 		return;
 	}
 
-	ConsolePrint(TEXT("Unknown command. Try: inv, give, give <item>, floor1~3, floor2 boss"));
+	ConsolePrint(TEXT("Unknown command. Try: inv, give, give <item>, pool, floor1~3, floor2 boss"));
 }
 
 // ---------------------------------------------------------------------------

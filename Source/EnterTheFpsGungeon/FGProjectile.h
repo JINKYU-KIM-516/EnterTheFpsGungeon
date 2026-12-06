@@ -5,8 +5,12 @@
 #include "FGProjectile.generated.h"
 
 class UStaticMeshComponent;
+class UProceduralMeshComponent;
 
-/** A bullet. Player bullets are small, fast and yellow; enemy bullets are big, slow and red. Rockets explode. */
+/**
+ * A bullet. Player bullets are small, fast and yellow; enemy bullets are big, slow and red. Rockets explode.
+ * Bullets are recycled by UFGProjectilePool: never Destroy() one, call ReturnToPool().
+ */
 UCLASS()
 class AFGProjectile : public AActor
 {
@@ -17,6 +21,17 @@ public:
 
 	static AFGProjectile* Fire(UWorld* World, AActor* Shooter, bool bEnemy, const FVector& From, const FVector& Velocity,
 		float Radius, float Damage, float BossMultiplier = 1.f);
+
+	/** Ends this bullet's flight and gives it back to the pool. */
+	void ReturnToPool();
+
+	/** Back to a freshly constructed bullet. Called by the pool every time the bullet is taken out. */
+	void ResetState();
+
+	bool IsInFlight() const { return ActiveIndex != INDEX_NONE; }
+
+	/** Slot in the pool's in-flight list, INDEX_NONE while parked in the pool. */
+	int32 ActiveIndex = INDEX_NONE;
 
 	/** Turns this into a rocket: rocket model, smoke trail, area damage on impact. */
 	void MakeRocket(float InBlastRadius);
@@ -49,4 +64,8 @@ private:
 
 	TArray<TWeakObjectPtr<AActor>> AlreadyHit;
 	float TrailTimer = 0.f;
+
+	/** Rocket body, built on first use and kept (hidden) for the next time this bullet becomes a rocket. */
+	UPROPERTY()
+	TObjectPtr<UProceduralMeshComponent> RocketModel;
 };

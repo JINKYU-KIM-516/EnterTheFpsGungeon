@@ -5,6 +5,8 @@
 #include "FGFx.h"
 #include "FGEnemy.h"
 #include "FGModels.h"
+#include "FGProjectilePool.h"
+#include "ProceduralMeshComponent.h"
 #include "FGSound.h"
 #include "FGTypes.h"
 #include "Components/CapsuleComponent.h"
@@ -28,13 +30,13 @@ AFGProjectile::AFGProjectile()
 AFGProjectile* AFGProjectile::Fire(UWorld* World, AActor* InShooter, bool bInEnemy, const FVector& From, const FVector& InVelocity,
 	float InRadius, float InDamage, float InBossMultiplier)
 {
-	if (!World)
+	UFGProjectilePool* Pool = UFGProjectilePool::Get(World);
+	if (!Pool)
 	{
 		return nullptr;
 	}
-	FActorSpawnParameters Params;
-	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-	AFGProjectile* P = World->SpawnActor<AFGProjectile>(AFGProjectile::StaticClass(), From, InVelocity.Rotation(), Params);
+	// Recycled from the pool instead of SpawnActor; the pool has already reset every field.
+	AFGProjectile* P = Pool->Acquire(From, InVelocity.Rotation());
 	if (P)
 	{
 		P->Shooter = InShooter;
@@ -43,11 +45,49 @@ AFGProjectile* AFGProjectile::Fire(UWorld* World, AActor* InShooter, bool bInEne
 		P->Radius = InRadius;
 		P->Damage = InDamage;
 		P->BossMultiplier = InBossMultiplier;
-		P->Mesh->SetStaticMesh(FG::SphereMesh());
 		P->Mesh->SetMaterial(0, FG::ColorMat(bInEnemy ? FG::EnemyBulletColor : FG::PlayerBulletColor));
 		P->Mesh->SetWorldScale3D(FVector(InRadius * 2.f / 100.f));
 	}
 	return P;
+}
+
+void AFGProjectile::ResetState()
+{
+	bEnemy = false;
+	Velocity = FVector::ZeroVector;
+	Radius = 10.f;
+	Damage = 10.f;
+	BossMultiplier = 1.f;
+	Life = 6.f;
+	PierceLeft = 0;
+	bRocket = false;
+	BlastRadius = 0.f;
+	bPhased = false;
+	Shooter.Reset();
+	AlreadyHit.Reset();
+	TrailTimer = 0.f;
+
+	if (Mesh->GetStaticMesh() != FG::SphereMesh())
+	{
+		Mesh->SetStaticMesh(FG::SphereMesh());
+	}
+	Mesh->SetVisibility(true);
+	if (RocketModel)
+	{
+		RocketModel->SetVisibility(false);
+	}
+}
+
+void AFGProjectile::ReturnToPool()
+{
+	if (UFGProjectilePool* Pool = UFGProjectilePool::Get(this))
+	{
+		Pool->Release(this);
+	}
+	else
+	{
+		Destroy();
+	}
 }
 
 void AFGProjectile::MakeRocket(float InBlastRadius)
@@ -56,7 +96,14 @@ void AFGProjectile::MakeRocket(float InBlastRadius)
 	BlastRadius = InBlastRadius;
 	Mesh->SetWorldScale3D(FVector(1.f));
 	Mesh->SetVisibility(false);
-	FGModels::Rocket(this, Mesh, 48.f);
+	if (RocketModel)
+	{
+		RocketModel->SetVisibility(true); // reused from an earlier life as a rocket
+	}
+	else
+	{
+		RocketModel = FGModels::Rocket(this, Mesh, 48.f);
+	}
 }
 
 void AFGProjectile::Explode(const FVector& At)
@@ -79,7 +126,7 @@ void AFGProjectile::Explode(const FVector& At)
 			E->TakeHit(E->IsBoss() ? Damage * BossMultiplier : Damage);
 		}
 	}
-	Destroy();
+	ReturnToPool();
 }
 
 void AFGProjectile::Tick(float DeltaSeconds)
@@ -95,7 +142,7 @@ void AFGProjectile::Tick(float DeltaSeconds)
 		}
 		else
 		{
-			Destroy();
+			ReturnToPool();
 		}
 		return;
 	}
@@ -162,7 +209,7 @@ void AFGProjectile::Tick(float DeltaSeconds)
 			}
 		}
 		FGFx::Impact(World, Hit.Location, bEnemy ? FLinearColor(1.f, 0.3f, 0.1f) : FLinearColor(1.f, 0.8f, 0.4f), FMath::Max(1.f, Radius / 8.f));
-		Destroy();
+		ReturnToPool();
 		return;
 	}
 
@@ -186,7 +233,7 @@ void AFGProjectile::Tick(float DeltaSeconds)
 			else if (!bPhased)
 			{
 				Player->ReceiveHit();
-				Destroy();
+				ReturnToPool();
 				return;
 			}
 		}

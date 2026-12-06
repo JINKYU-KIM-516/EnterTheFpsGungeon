@@ -9,6 +9,7 @@
 #include "FGSound.h"
 #include "FGItems.h"
 #include "FGProjectile.h"
+#include "FGProjectilePool.h"
 #include "FGRoom.h"
 #include "Camera/CameraComponent.h"
 #include "EngineUtils.h"
@@ -144,7 +145,7 @@ void AFGGameMode::ClearFloor()
 	UWorld* World = GetWorld();
 	CurrentBoss.Reset();
 	for (TActorIterator<AFGEnemyBase> It(World); It; ++It) It->Destroy();
-	for (TActorIterator<AFGProjectile> It(World); It; ++It) It->Destroy();
+	if (UFGProjectilePool* Pool = UFGProjectilePool::Get(World)) Pool->ReleaseAll(); // bullets stay pooled across floors
 	for (TActorIterator<AFGPickup> It(World); It; ++It) It->Destroy();
 	for (TActorIterator<AFGPassivePickup> It(World); It; ++It) It->Destroy();
 	for (TActorIterator<AFGChest> It(World); It; ++It) It->Destroy();
@@ -241,9 +242,9 @@ void AFGGameMode::OnPlayerDied()
 void AFGGameMode::OnFinalBossDefeated()
 {
 	bVictory = true;
-	for (TActorIterator<AFGProjectile> It(GetWorld()); It; ++It)
+	if (UFGProjectilePool* Pool = UFGProjectilePool::Get(this))
 	{
-		It->Destroy();
+		Pool->ReleaseAll();
 	}
 }
 
@@ -612,10 +613,24 @@ void AFGGameMode::TickAutoTest(float DeltaSeconds)
 			const FVector Along = FVector::CrossProduct(FVector::UpVector, Wall);
 			P->SetActorLocation(R->GetActorLocation() + Wall * (Half - 260.f) + Along * 325.f + FVector(0, 0, 100.f), false, nullptr, ETeleportType::TeleportPhysics);
 			PC->SetControlRotation(Wall.Rotation() + FRotator(18.f, 0.f, 0.f));
-			for (TActorIterator<AFGProjectile> It(GetWorld()); It; ++It) It->Destroy();
+			if (UFGProjectilePool* Pool = UFGProjectilePool::Get(this)) Pool->ReleaseAll();
 		}
 	}
 	if (At(39.2f)) Shot(TEXT("18_torch"));
+	// Frame-time sample for the projectile pool comparison (fg.ProjectilePool 1 vs 0): the floor 3 boss fight.
+	if (AutoTestTime > 36.8f && AutoTestTime < 38.6f)
+	{
+		AutoBossFrames++;
+		AutoBossSeconds += DeltaSeconds;
+		AutoBossMaxDt = FMath::Max(AutoBossMaxDt, DeltaSeconds);
+	}
+	if (At(39.5f))
+	{
+		const UFGProjectilePool* Pool = UFGProjectilePool::Get(this);
+		UE_LOG(LogTemp, Display, TEXT("FGAutoTest projectile pool: %s"), Pool ? *Pool->DescribeStats() : TEXT("missing"));
+		UE_LOG(LogTemp, Display, TEXT("FGAutoTest boss frames: %d frames, avg %.2f ms, worst %.2f ms"), AutoBossFrames,
+			AutoBossFrames > 0 ? AutoBossSeconds * 1000.0 / AutoBossFrames : 0.0, AutoBossMaxDt * 1000.f);
+	}
 	if (At(39.6f)) FPlatformMisc::RequestExit(false);
 }
 #endif

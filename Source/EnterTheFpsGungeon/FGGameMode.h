@@ -68,6 +68,9 @@ private:
 	bool AutoTestEscapeDodged = false;
 	TWeakObjectPtr<AFGEnemyBase> AutoTestGrunt;
 	TWeakObjectPtr<AFGEnemyBase> AutoTestBomber;
+	int32 AutoBossFrames = 0;
+	double AutoBossSeconds = 0.0;
+	float AutoBossMaxDt = 0.f;
 #endif
 
 	UPROPERTY()
