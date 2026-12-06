@@ -327,6 +327,16 @@ void AFGGameMode::TickAutoTest(float DeltaSeconds)
 	// Keep the player alive so the whole tour runs.
 	if (P->Health < 2) P->Health = P->MaxHealth;
 
+	// Look up through the start room's ceiling shaft at the scenery hole room above.
+	if (At(2.2f))
+	{
+		if (AFGRoom* R = FindRoom(EFGRoomType::Start))
+		{
+			GoTo(R, FVector(-330.f, 0.f, 0.f));
+			PC->SetControlRotation(FRotator(72.f, 0.f, 0.f));
+		}
+	}
+	if (At(2.6f)) Shot(TEXT("00_start_ceiling"));
 	if (At(3.f)) Shot(TEXT("01_start_room"));
 	// Escape test: step past the combat trigger, then dodge straight back out the door the moment combat starts.
 	if (At(3.3f))
@@ -488,6 +498,15 @@ void AFGGameMode::TickAutoTest(float DeltaSeconds)
 		}
 	}
 	if (At(22.f)) Shot(TEXT("07_hole_room"));
+	if (At(22.2f))
+	{
+		if (AFGRoom* Hole = FindRoom(EFGRoomType::Hole))
+		{
+			GoTo(Hole, AFGRoom::SideDir(Hole->EntranceSide) * 260.f);
+			PC->SetControlRotation((-AFGRoom::SideDir(Hole->EntranceSide)).Rotation() + FRotator(-60.f, 0.f, 0.f));
+		}
+	}
+	if (At(22.6f)) Shot(TEXT("07b_hole_pit"));
 	if (At(23.f)) { GoTo(FindRoom(EFGRoomType::Hole), FVector(0, 0, -100.f)); }
 	if (At(26.f)) Shot(TEXT("08_next_floor"));
 	if (At(27.f))

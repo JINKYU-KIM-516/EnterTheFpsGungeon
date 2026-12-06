@@ -46,6 +46,8 @@ public:
 	int32 EntranceSide = -1;
 	/** On the boss room, the side that leads to the hole room. */
 	int32 ExitSide = -1;
+	/** Scenery only: the "previous floor" hole room seen through the start room's ceiling. Never ticks or triggers. */
+	bool bDecorative = false;
 
 	static FVector SideDir(int32 Side);
 	static int32 SideFromDelta(const FIntPoint& Delta);
@@ -64,7 +66,7 @@ private:
 	void BuildFloorAndCeiling();
 	void BuildTorches(int32 Side);
 	void BuildLights();
-	void BuildShaft(float Bottom, float Top, bool bCapTop, bool bCapBottom);
+	void BuildShaft(float Bottom, float Top, bool bCapTop, bool bCapBottom, bool bFadeDown = false);
 	void BuildContents();
 
 	void StartCombat();
@@ -106,6 +108,10 @@ public:
 
 	UPROPERTY()
 	TArray<TObjectPtr<AFGRoom>> Rooms;
+
+	/** Scenery hole room above the start room (not part of the layout or minimap). */
+	UPROPERTY()
+	TObjectPtr<AFGRoom> CeilingRoom;
 
 private:
 	void BuildCorridor(const FVector& From, const FVector& To);

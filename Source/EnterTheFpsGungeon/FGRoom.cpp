@@ -24,6 +24,13 @@ namespace
 	const FLinearColor CeilingColor(0.26f, 0.14f, 0.06f);
 	const FLinearColor DoorColor(0.12f, 0.10f, 0.09f);
 
+	// Shaft between the start room's ceiling and the scenery hole room above it.
+	constexpr float StartShaftLen = 900.f;
+	// How far the hole room's pit goes down. Deep enough that the room lights never reach the bottom.
+	constexpr float PitDepth = 2400.f;
+	// The player counts as having dropped once this far below the hole room's floor.
+	constexpr float PitTriggerZ = -500.f;
+
 	int32 Opposite(int32 Side) { return Side ^ 1; }
 
 	UPointLightComponent* AddLight(AActor* Owner, const FVector& Loc, float Intensity, float Radius)
@@ -122,28 +129,41 @@ void AFGRoom::BuildFloorAndCeiling()
 
 	if (Type == EFGRoomType::Start)
 	{
-		// Cylindrical shaft in the ceiling, closed at the top. Players drop in from here.
-		BuildShaft(Height + WallT, Height + WallT + 900.f, true, false);
+		// Cylindrical shaft in the ceiling. It opens into the hole of a scenery hole room above
+		// (the floor the player just fell from). Players drop in from here.
+		BuildShaft(Height + WallT, Height + WallT + StartShaftLen, false, false);
 	}
-	else if (Type == EFGRoomType::Hole)
+	else if (Type == EFGRoomType::Hole && !bDecorative)
 	{
-		BuildShaft(-800.f, -WallT, false, true);
+		// Deep pit that fades to black, so its bottom is never seen.
+		BuildShaft(-PitDepth, -WallT, false, true, true);
 	}
 }
 
-void AFGRoom::BuildShaft(float Bottom, float Top, bool bCapTop, bool bCapBottom)
+void AFGRoom::BuildShaft(float Bottom, float Top, bool bCapTop, bool bCapBottom, bool bFadeDown)
 {
 	const float R = HoleSize * 0.5f * 1.45f;
 	const int32 Segments = 16;
 	const float Width = 2.f * PI * R / Segments * 1.2f;
-	const float Len = Top - Bottom;
 	const FLinearColor C(0.22f, 0.22f, 0.24f);
-	for (int32 i = 0; i < Segments; ++i)
+
+	// A fading shaft is built in horizontal bands that get darker toward the bottom.
+	const int32 Bands = bFadeDown ? FMath::Max(1, FMath::CeilToInt((Top - Bottom) / 200.f)) : 1;
+	const float BandLen = (Top - Bottom) / Bands;
+	for (int32 b = 0; b < Bands; ++b)
 	{
-		const float Ang = 360.f * i / Segments;
-		const FVector Dir = FVector::ForwardVector.RotateAngleAxis(Ang, FVector::UpVector);
-		FG::AddBox(this, nullptr, Dir * (R + 20.f) + FVector(0, 0, Bottom + Len * 0.5f), FVector(40.f, Width, Len), C, true,
-			FRotator(0.f, Ang, 0.f));
+		const float BandTop = Top - b * BandLen;
+		const float T = Bands > 1 ? float(b) / (Bands - 1) : 0.f; // 0 at the top, 1 at the bottom
+		// Quick falloff: about a quarter of the way down it is already nearly black.
+		const float Bright = bFadeDown ? FMath::Clamp(1.f - T * 3.5f, 0.f, 1.f) : 1.f;
+		const FLinearColor BandColor = C * (Bright * Bright);
+		for (int32 i = 0; i < Segments; ++i)
+		{
+			const float Ang = 360.f * i / Segments;
+			const FVector Dir = FVector::ForwardVector.RotateAngleAxis(Ang, FVector::UpVector);
+			FG::AddBox(this, nullptr, Dir * (R + 20.f) + FVector(0, 0, BandTop - BandLen * 0.5f), FVector(40.f, Width, BandLen + 1.f), BandColor, true,
+				FRotator(0.f, Ang, 0.f));
+		}
 	}
 	if (bCapTop)
 	{
@@ -151,7 +171,8 @@ void AFGRoom::BuildShaft(float Bottom, float Top, bool bCapTop, bool bCapBottom)
 	}
 	if (bCapBottom)
 	{
-		FG::AddMesh(this, nullptr, FG::CylinderMesh(), FVector(0, 0, Bottom - 20.f), FVector(2.f * R + 100.f, 2.f * R + 100.f, 40.f), FloorColor, true);
+		FG::AddMesh(this, nullptr, FG::CylinderMesh(), FVector(0, 0, Bottom - 20.f), FVector(2.f * R + 100.f, 2.f * R + 100.f, 40.f),
+			bFadeDown ? FLinearColor::Black : FloorColor, true);
 	}
 }
 
@@ -499,6 +520,11 @@ void AFGRoom::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 
+	if (bDecorative)
+	{
+		return;
+	}
+
 	// Minimap: entering a room reveals the rooms it connects to.
 	if (!bVisited && IsPlayerInside(0.f))
 	{
@@ -534,7 +560,7 @@ void AFGRoom::Tick(float DeltaSeconds)
 			if (APawn* P = UGameplayStatics::GetPlayerPawn(this, 0))
 			{
 				const FVector L = P->GetActorLocation() - GetActorLocation();
-				if (L.Z < -300.f && FMath::Abs(L.X) < HoleSize && FMath::Abs(L.Y) < HoleSize)
+				if (L.Z < PitTriggerZ &&FMath::Abs(L.X) < HoleSize && FMath::Abs(L.Y) < HoleSize)
 				{
 					bTransitioning = true;
 					if (AFGGameMode* GM = GetWorld()->GetAuthGameMode<AFGGameMode>())
@@ -815,6 +841,25 @@ void AFGDungeon::Generate(int32 Floor, int32 Seed)
 	if (Rooms.Num() > 0)
 	{
 		AFGRoom* Start = Rooms[0];
+
+		// Scenery: the hole room of the floor above, seen through the start room's ceiling shaft.
+		// Its floor slab sits right on top of the shaft, so its hole lines up with it.
+		{
+			const FVector Loc = Start->GetActorLocation() + FVector(0, 0, Start->Height + WallT + StartShaftLen + WallT);
+			FActorSpawnParameters Params;
+			Params.Owner = this;
+			CeilingRoom = World->SpawnActor<AFGRoom>(AFGRoom::StaticClass(), Loc, FRotator::ZeroRotator, Params);
+			CeilingRoom->Type = EFGRoomType::Hole;
+			CeilingRoom->bDecorative = true;
+			CeilingRoom->Cell = Start->Cell;
+			CeilingRoom->Floor = FMath::Max(1, Floor - 1);
+			CeilingRoom->Half = Start->Half;
+			CeilingRoom->Height = Start->Height;
+			CeilingRoom->SetActorTickEnabled(false);
+			CeilingRoom->Build();
+		}
+
+
 		SpawnLocation = Start->GetActorLocation() + FVector(0, 0, Start->Height + 600.f);
 		SpawnYaw = 0.f;
 		for (int32 Side = 0; Side < 4; ++Side)
@@ -858,5 +903,10 @@ void AFGDungeon::Destroyed()
 		}
 	}
 	Rooms.Reset();
+	if (IsValid(CeilingRoom))
+	{
+		CeilingRoom->Destroy();
+	}
+	CeilingRoom = nullptr;
 	Super::Destroyed();
 }
